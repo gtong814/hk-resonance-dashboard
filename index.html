@@ -43,27 +43,6 @@
     }
     h1 { margin: 0; font-size: 22px; color: #f8fafc; }
     .meta { font-size: 13px; color: var(--muted); margin-top: 4px; }
-    .data-bar {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-      align-items: center;
-      background: var(--surface);
-      padding: 10px 12px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      margin-bottom: 16px;
-    }
-    .data-bar input {
-      flex: 1;
-      min-width: 240px;
-      background: #0f172a;
-      border: 1px solid #475569;
-      color: #f8fafc;
-      padding: 7px 10px;
-      border-radius: 6px;
-      font-size: 13px;
-    }
     .stats {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -114,7 +93,7 @@
       background: var(--surface);
       border-radius: 10px;
       border: 1px solid var(--border);
-      max-height: 70vh;
+      max-height: 75vh;
     }
     table { width: 100%; border-collapse: collapse; text-align: left; }
     th, td {
@@ -171,13 +150,7 @@
         <h1>⚡ 港股雙系統共振 Dashboard</h1>
         <div class="meta">MA Band (150/200 支持阻力帶 + Stage 2 + RS) × Stoploss Lab（綠升紅跌）</div>
       </div>
-      <div class="meta" id="updatedMeta">目前顯示：示範資料（可貼上 live JSON URL 載入）</div>
-    </div>
-
-    <div class="data-bar">
-      <input type="text" id="jsonUrlInput" value="./data/resonance_latest.json" placeholder="輸入 JSON URL（例如 ./data/resonance_latest.json）" />
-      <button class="btn" onclick="fetchLiveJson()">載入 JSON</button>
-      <button class="btn" onclick="loadDemo()">重設示範資料</button>
+      <div class="meta" id="updatedMeta">載入中...</div>
     </div>
 
     <div class="stats">
@@ -213,23 +186,17 @@
             <th onclick="sortBy('sl_tags')">板塊 / 交集標籤 ↕</th>
           </tr>
         </thead>
-        <tbody id="tableBody"></tbody>
+        <tbody id="tableBody">
+          <tr><td colspan="8" class="empty">正在讀取最新數據...</td></tr>
+        </tbody>
       </table>
     </div>
   </div>
 
   <script>
-    const DEMO_DATA = [
-      { ticker: "9880.HK", name: "優必選", sector_zh: "科技", price: 118.40, chg_pct: 4.12, rs_rating: 94, mansfield_rs: 18.6, sector_rs: 88, is_stage2: true, last_signal: "買入", sl_matched: true, stop_flag: false, sl_tags: "AI機器人, 多重交集" },
-      { ticker: "1177.HK", name: "中國生物製藥", sector_zh: "醫療保健", price: 4.86, chg_pct: 2.31, rs_rating: 86, mansfield_rs: 11.2, sector_rs: 82, is_stage2: true, last_signal: "買入", sl_matched: true, stop_flag: false, sl_tags: "HSBio, 資金流入" },
-      { ticker: "1810.HK", name: "小米集團-W", sector_zh: "科技", price: 34.25, chg_pct: 1.48, rs_rating: 91, mansfield_rs: 15.4, sector_rs: 88, is_stage2: true, last_signal: "急升止盈", sl_matched: true, stop_flag: true, sl_tags: "AI硬體, 20EMA警示" },
-      { ticker: "2899.HK", name: "紫金礦業", sector_zh: "原材料", price: 16.92, chg_pct: -0.94, rs_rating: 81, mansfield_rs: 7.5, sector_rs: 74, is_stage2: true, last_signal: "無", sl_matched: true, stop_flag: false, sl_tags: "金礦, 港股通" },
-      { ticker: "0700.HK", name: "騰訊控股", sector_zh: "電訊及媒體", price: 412.60, chg_pct: 0.63, rs_rating: 78, mansfield_rs: 4.9, sector_rs: 71, is_stage2: true, last_signal: "買入", sl_matched: false, stop_flag: false, sl_tags: "港股通" },
-      { ticker: "1339.HK", name: "中國人民保險", sector_zh: "金融", price: 4.12, chg_pct: -1.67, rs_rating: 72, mansfield_rs: -1.2, sector_rs: 63, is_stage2: false, last_signal: "賣出", sl_matched: true, stop_flag: true, sl_tags: "保險, 止損觸發" }
-    ];
-
-    let allRows = [...DEMO_DATA];
-    let filteredRows = [...allRows];
+    const JSON_URL = "./data/resonance_latest.json";
+    let allRows = [];
+    let filteredRows = [];
     let currentFilter = "all";
     let sortKey = "rs_rating";
     let sortAsc = false;
@@ -238,19 +205,10 @@
     const num = (v, fb = -999999) => (Number.isFinite(Number(v)) ? Number(v) : fb);
     const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-    function loadDemo() {
-      allRows = [...DEMO_DATA];
-      document.getElementById("updatedMeta").textContent = "目前顯示：示範資料（可貼上 live JSON URL 載入）";
-      updateStats(allRows);
-      applyFilterAndSort();
-    }
-
     async function fetchLiveJson() {
-      const url = document.getElementById("jsonUrlInput").value.trim();
-      if (!url) return;
       document.getElementById("updatedMeta").textContent = "正在載入...";
       try {
-        const res = await fetch(url + (url.includes("?") ? "&" : "?") + "t=" + Date.now(), { cache: "no-store" });
+        const res = await fetch(JSON_URL + "?t=" + Date.now(), { cache: "no-store" });
         if (!res.ok) throw new Error("HTTP " + res.status);
         const payload = await res.json();
         allRows = Array.isArray(payload) ? payload : (payload.data || []);
@@ -258,7 +216,8 @@
         updateStats(allRows);
         applyFilterAndSort();
       } catch (err) {
-        document.getElementById("updatedMeta").textContent = `載入失敗：${err.message}（保留目前畫面資料）`;
+        document.getElementById("updatedMeta").textContent = `載入失敗：${err.message}`;
+        document.getElementById("tableBody").innerHTML = `<tr><td colspan="8" class="empty">無法讀取 <code>${JSON_URL}</code>（${esc(err.message)}）</td></tr>`;
       }
     }
 
