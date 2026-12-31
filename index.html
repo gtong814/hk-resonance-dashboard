@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>港股雙系統共振 Dashboard | hk-resonance-dashboard</title>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 20px; }
+        .container { max-width: 1380px; margin: 0 auto; }
+        .header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: 16px; border-bottom: 1px solid #334155; padding-bottom: 12px; }
+        h1 { margin: 0; font-size: 22px; color: #f8fafc; }
+        .meta { font-size: 13px; color: #94a3b8; margin-top: 4px; }
+        .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 18px; }
+        .card { background: #1e293b; padding: 14px; border-radius: 8px; border: 1px solid #334155; }
+        .card-title { font-size: 12px; color: #94a3b8; }
+        .card-val { font-size: 22px; font-weight: 700; margin-top: 4px; }
+        .controls { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; align-items: center; }
+        input[type="text"] { background: #1e293b; border: 1px solid #475569; color: #f8fafc; padding: 8px 12px; border-radius: 6px; font-size: 14px; width: 260px; }
+        .btn { background: #1e293b; color: #cbd5e1; border: 1px solid #475569; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600; }
+        .btn.active, .btn:hover { background: #2563eb; color: #fff; border-color: #2563eb; }
+        .table-wrap { overflow-x: auto; background: #1e293b; border-radius: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.3); max-height: 76vh; }
+        table { width: 100%; border-collapse: collapse; text-align: left; }
+        th, td { padding: 12px; border-bottom: 1px solid #334155; font-size: 13px; white-space: nowrap; }
+        th { background: #0f172a; color: #94a3b8; font-weight: 600; font-size: 12px; position: sticky; top: 0; cursor: pointer; user-select: none; z-index: 2; }
+        th:hover { color: #f8fafc; }
+        tr:hover { background: #273549; }
+        tr.core-row { background: rgba(0, 200, 83, 0.10); }
+        tr.core-row:hover { background: rgba(0, 200, 83, 0.18); }
+        .sub-name { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+        .badge { padding: 3px 7px; border-radius: 6px; font-size: 12px; font-weight: 600; display: inline-block; }
+        .badge.green { background: rgba(0, 200, 83, 0.2); color: #00e676; border: 1px solid #00c853; }
+        .badge.blue { background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid #0284c7; }
+        .badge.red { background: rgba(255, 23, 68, 0.2); color: #ff5252; border: 1px solid #ff1744; }
+        .badge.orange { background: rgba(255, 152, 0, 0.2); color: #ffb74d; border: 1px solid #ff9800; }
+        .badge.gray { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
+        .tag-pill { background: rgba(37, 99, 235, 0.2); color: #93c5fd; border: 1px solid #3b82f6; border-radius: 5px; padding: 2px 6px; font-size: 11px; margin-right: 4px; display: inline-block; }
+        .empty-state { text-align: center; padding: 48px 16px; color: #94a3b8; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <div>
+                <h1>⚡ 港股雙系統共振 Dashboard</h1>
+                <div class="meta">來源：<code>data/resonance_latest.json</code> | 綠色底色 = 雙系統配對且無止損警示 | 綠升紅跌</div>
+            </div>
+            <div class="meta" id="updatedMeta">載入中...</div>
+        </div>
+
+        <div class="stats">
+            <div class="card"><div class="card-title">共振候選總數</div><div class="card-val" id="statTotal">0</div></div>
+            <div class="card"><div class="card-title">🟢 雙系統配對</div><div class="card-val" style="color:#00e676;" id="statMatched">0</div></div>
+            <div class="card"><div class="card-title">💪 RS ≥ 90 強勢</div><div class="card-val" style="color:#38bdf8;" id="statRs90">0</div></div>
+            <div class="card"><div class="card-title">📈 跑贏 2800.HK</div><div class="card-val" style="color:#00e676;" id="statMrsPos">0</div></div>
+            <div class="card"><div class="card-title">⚠️ 止損警示數</div><div class="card-val" style="color:#ff5252;" id="statStop">0</div></div>
+        </div>
+
+        <div class="controls">
+            <input type="text" id="searchInput" placeholder="🔍 搜尋代號、名稱、行業或標籤..." oninput="debouncedRender()">
+            <button class="btn filter-btn active" data-filter="all" onclick="setFilter('all', this)">全部</button>
+            <button class="btn filter-btn" data-filter="matched" onclick="setFilter('matched', this)">🟢 雙系統配對</button>
+            <button class="btn filter-btn" data-filter="rs90" onclick="setFilter('rs90', this)">💪 RS ≥ 90</button>
+            <button class="btn filter-btn" data-filter="mrs_pos" onclick="setFilter('mrs_pos', this)">📈 vs 2800 &gt; 0%</button>
+            <button class="btn filter-btn" data-filter="no_stop" onclick="setFilter('no_stop', this)">🛡️ 無止損警示</button>
+            <button class="btn filter-btn" data-filter="stop" onclick="setFilter('stop', this)">⚠️ 有止損警示</button>
+            <button class="btn" style="background:#16a34a; border-color:#16a34a; color:#fff;" onclick="exportToExcel()">📥 下載 Excel (.xlsx)</button>
+        </div>
+
+        <div class="table-wrap">
+            <table id="resTable">
+                <thead>
+                    <tr>
+                        <th onclick="sortBy('ticker')">股票 ↕</th>
+                        <th onclick="sortBy('price')">現價 / 升跌 ↕</th>
+                        <th onclick="sortBy('rs_rating')">RS ↕</th>
+                        <th onclick="sortBy('mansfield_rs')">vs 2800.HK ↕</th>
+                        <th onclick="sortBy('sector_rs')">行業 / 行業 RS ↕</th>
+                        <th onclick="sortBy('last_signal')">MA Band 訊號 ↕</th>
+                        <th onclick="sortBy('sl_matched')">雙系統狀態 ↕</th>
+                        <th onclick="sortBy('sl_tags')">交集 / 板塊標籤 ↕</th>
+                    </tr>
+                </thead>
+                <tbody id="tableBody">
+                    <tr><td colspan="8" class="empty-state">正在讀取 <code>data/resonance_latest.json</code>...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        const JSON_URL = "./data/resonance_latest.json?t=" + Date.now();
+        let allRows = [];
+        let filteredRows = [];
+        let currentFilter = "all";
+        let sortKey = "rs_rating";
+        let sortAsc = false;
+        let searchTimer = null;
+
+        function num(v, fallback = -999999) {
+            const n = Number(v);
+            return Number.isFinite(n) ? n : fallback;
+        }
+
+        function escapeHtml(str) {
+            return String(str ?? "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        async function loadData() {
+            try {
+                const res = await fetch(JSON_URL, { cache: "no-store" });
+                if (!res.ok) throw new Error("HTTP " + res.status);
+                const payload = await res.json();
+                allRows = Array.isArray(payload) ? payload : (payload.data || []);
+
+                const filters = payload.filters || {};
+                const rsMin = filters.rs_min ?? 80;
+                const updatedText = payload.updated_at ? `最後更新：${payload.updated_at}` : `篩選門檻：Stage 2 + RS ≥ ${rsMin}`;
+                document.getElementById("updatedMeta").textContent = updatedText;
+
+                updateStats(allRows);
+                applyFilterAndSort();
+            } catch (err) {
+                document.getElementById("updatedMeta").textContent = "讀取失敗";
+                document.getElementById("tableBody").innerHTML =
+                    `<tr><td colspan="8" class="empty-state">無法讀取 <code>data/resonance_latest.json</code>（${escapeHtml(err.message)}）</td></tr>`;
+            }
+        }
+
+        function updateStats(rows) {
+            const matched = rows.filter(r => Boolean(r.sl_matched)).length;
+            const rs90 = rows.filter(r => num(r.rs_rating, 0) >= 90).length;
+            const mrsPos = rows.filter(r => num(r.mansfield_rs, -1) > 0).length;
+            const stopCnt = rows.filter(r => Boolean(r.stop_flag)).length;
+
+            document.getElementById("statTotal").textContent = rows.length;
+            document.getElementById("statMatched").textContent = matched;
+            document.getElementById("statRs90").textContent = rs90;
+            document.getElementById("statMrsPos").textContent = mrsPos;
+            document.getElementById("statStop").textContent = stopCnt;
+        }
+
+        function setFilter(type, btn) {
+            currentFilter = type;
+            document.querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active"));
+            btn.classList.add("active");
+            applyFilterAndSort();
+        }
+
+        function debouncedRender() {
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(applyFilterAndSort, 120);
+        }
+
+        function sortBy(key) {
+            if (sortKey === key) {
+                sortAsc = !sortAsc;
+            } else {
+                sortKey = key;
+                sortAsc = (key === "ticker" || key === "last_signal" || key === "sl_tags");
+            }
+            applyFilterAndSort();
+        }
+
+        function applyFilterAndSort() {
+            const q = document.getElementById("searchInput").value.trim().toLowerCase();
+
+            filteredRows = allRows.filter(r => {
+                const hay = `${r.ticker || ""} ${r.code5 || ""} ${r.name || ""} ${r.sector_zh || ""} ${r.sl_tags || ""}`.toLowerCase();
+                if (q && !hay.includes(q)) return false;
+
+                const rs = num(r.rs_rating, 0);
+                const mrs = num(r.mansfield_rs, -999);
+                const matched = Boolean(r.sl_matched);
+                const stop = Boolean(r.stop_flag);
+
+                if (currentFilter === "matched") return matched;
+                if (currentFilter === "rs90") return rs >= 90;
+                if (currentFilter === "mrs_pos") return mrs > 0;
+                if (currentFilter === "no_stop") return !stop;
+                if (currentFilter === "stop") return stop;
+                return true;
+            });
+
+            filteredRows.sort((a, b) => {
+                let cmp = 0;
+                if (["price", "chg_pct", "rs_rating", "mansfield_rs", "sector_rs"].includes(sortKey)) {
+                    cmp = num(a[sortKey]) - num(b[sortKey]);
+                } else if (sortKey === "sl_matched") {
+                    cmp = (a.sl_matched ? 1 : 0) - (b.sl_matched ? 1 : 0);
+                } else {
+                    cmp = String(a[sortKey] ?? "").localeCompare(String(b[sortKey] ?? ""), "zh-HK");
+                }
+                return sortAsc ? cmp : -cmp;
+            });
+
+            renderTable(filteredRows);
+        }
+
+        function renderTable(rows) {
+            const tbody = document.getElementById("tableBody");
+            if (!rows.length) {
+                tbody.innerHTML = `<tr><td colspan="8" class="empty-state">沒有符合目前篩選條件的股票。</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = rows.map(r => {
+                const chg = num(r.chg_pct, 0);
+                const chgColor = chg >= 0 ? "#00c853" : "#ff1744";
+                const chgSign = chg >= 0 ? "+" : "";
+                const priceText = r.price !== null && r.price !== undefined ? num(r.price, 0).toFixed(2) : "-";
+
+                const rs = Math.round(num(r.rs_rating, 0));
+                const rsClass = rs >= 80 ? "green" : (rs >= 60 ? "blue" : "gray");
+
+                const mrs = num(r.mansfield_rs, 0);
+                const mrsColor = mrs >= 0 ? "#00e676" : "#ff5252";
+
+                const secRs = Math.round(num(r.sector_rs, 50));
+                const secClass = secRs >= 70 ? "green" : (secRs >= 40 ? "blue" : "gray");
+
+                const sig = r.last_signal || "無";
+                const sigClass = sig === "買入" ? "green" : (sig === "急升止盈" ? "orange" : (sig === "賣出" ? "red" : "gray"));
+
+                const matched = Boolean(r.sl_matched);
+                const stop = Boolean(r.stop_flag);
+                const rowClass = (matched && !stop) ? "core-row" : "";
+
+                let statusBadge = '<span class="badge gray">僅 MA Band</span>';
+                if (stop) {
+                    statusBadge = '<span class="badge red">⚠️ 止損警示</span>';
+                } else if (matched) {
+                    statusBadge = '<span class="badge green">🟢 雙系統共振</span>';
+                }
+
+                const tags = String(r.sl_tags || "")
+                    .split(",")
+                    .map(t => t.trim())
+                    .filter(Boolean);
+                const tagsHtml = tags.length
+                    ? tags.map(t => `<span class="tag-pill">${escapeHtml(t)}</span>`).join("")
+                    : '<span style="color:#64748b;">-</span>';
+
+                return `
+                    <tr class="${rowClass}">
+                        <td><strong>${escapeHtml(r.ticker)}</strong><div class="sub-name">${escapeHtml(r.name)}</div></td>
+                        <td><strong>${priceText}</strong><div style="color:${chgColor};font-size:12px;">${chgSign}${chg.toFixed(2)}%</div></td>
+                        <td><span class="badge ${rsClass}">RS ${rs}</span></td>
+                        <td><strong style="color:${mrsColor};">${mrs >= 0 ? "+" : ""}${mrs.toFixed(1)}%</strong></td>
+                        <td><div>${escapeHtml(r.sector_zh || "其他")}</div><span class="badge ${secClass}" style="margin-top:3px;">行業 RS ${secRs}</span></td>
+                        <td><span class="badge ${sigClass}">${escapeHtml(sig)}</span></td>
+                        <td>${statusBadge}</td>
+                        <td>${tagsHtml}</td>
+                    </tr>
+                `;
+            }).join("");
+        }
+
+        function exportToExcel() {
+            const headers = ["股票", "名稱", "現價", "升跌%", "RS", "vs 2800.HK%", "行業", "行業 RS", "MA Band 訊號", "雙系統配對", "止損警示", "標籤"];
+            const aoa = [headers];
+
+            filteredRows.forEach(r => {
+                aoa.push([
+                    r.ticker || "",
+                    r.name || "",
+                    r.price ?? "",
+                    r.chg_pct ?? "",
+                    r.rs_rating ?? "",
+                    r.mansfield_rs ?? "",
+                    r.sector_zh || "",
+                    r.sector_rs ?? "",
+                    r.last_signal || "",
+                    r.sl_matched ? "是" : "否",
+                    r.stop_flag ? "是" : "否",
+                    r.sl_tags || ""
+                ]);
+            });
+
+            const today = new Date().toISOString().slice(0, 10);
+            if (typeof XLSX !== "undefined") {
+                const ws = XLSX.utils.aoa_to_sheet(aoa);
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, "共振清單");
+                XLSX.writeFile(wb, `港股共振清單_${today}.xlsx`);
+            } else {
+                const csv = "\uFEFF" + aoa.map(row => row.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+                const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+                const a = document.createElement("a");
+                a.href = URL.createObjectURL(blob);
+                a.download = `港股共振清單_${today}.csv`;
+                a.click();
+            }
+        }
+
+        loadData();
+    </script>
+</body>
+</html>
